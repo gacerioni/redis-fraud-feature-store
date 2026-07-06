@@ -1,0 +1,37 @@
+name: redis-fraud-fs
+
+services:
+  redis:
+    image: redis:8
+    container_name: redis-fraud-fs
+    command: ["redis-server", "--save", "60", "1000", "--appendonly", "no"]
+    ports:
+      # internal stays 6379; external is a high, non-trivial port to avoid
+      # clashing with other local Redis instances on this Mac.
+      - "${REDIS_HOST_PORT:-56379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build: .
+    image: gacerioni/redis-fraud-feature-store:latest
+    container_name: app-fraud-fs
+    environment:
+      REDIS_URL: "redis://redis:6379/0"
+      NEGA_THRESHOLD: "0.8"
+      SEED_CLIENTES: "300"
+    ports:
+      - "${APP_HOST_PORT:-8850}:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  redis-data:

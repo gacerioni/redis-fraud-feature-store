@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Redis · Online Feature Store · Fraude PIX</title>
+<style>
+  :root{
+    --bg:#080B11; --bg2:#0E131C; --panel:rgba(19,25,37,.72); --line:#222C3F; --line2:#2C384E;
+    --text:#EAF0FA; --muted:#8595AD; --red:#FF4438; --green:#26D07C; --amber:#F6B93B; --blue:#5B8CFF;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:radial-gradient(1100px 600px at 12% -10%,rgba(255,68,56,.09),transparent 60%),
+      radial-gradient(900px 500px at 100% 0%,rgba(91,140,255,.07),transparent 55%),
+      linear-gradient(180deg,var(--bg),var(--bg2));
+    color:var(--text);font-family:-apple-system,"SF Pro Display",Inter,Segoe UI,Roboto,sans-serif;
+    padding:18px 22px;height:100vh;overflow:hidden}
+  .mono{font-family:"SF Mono","JetBrains Mono",ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
+  /* header */
+  header{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand svg{width:32px;height:32px;filter:drop-shadow(0 4px 14px rgba(255,68,56,.5))}
+  .brand h1{font-size:18px;margin:0;font-weight:700}
+  .brand p{margin:1px 0 0;font-size:12px;color:var(--muted)}
+  .spacer{flex:1}
+  .badge{display:flex;flex-direction:column;align-items:flex-end;gap:1px;padding:7px 13px;border:1px solid var(--line);border-radius:11px;background:var(--panel)}
+  .badge .k{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+  .badge .v{font-size:15px;font-weight:700} .badge .v.ok{color:var(--green)}
+  /* explainer flow */
+  .flow{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 14px;margin-bottom:14px;font-size:12.5px}
+  .flow .step{display:flex;align-items:center;gap:8px;color:var(--text)}
+  .flow .step b{color:var(--red)}
+  .flow .arrow{color:var(--muted)}
+  .flow .tail{margin-left:auto;color:var(--muted)}
+  .flow .tail s{color:#B96;text-decoration:none}
+  /* layout */
+  .grid{display:grid;grid-template-columns:340px 1fr;gap:16px;height:calc(100vh - 118px)}
+  .col{display:flex;flex-direction:column;gap:14px;min-height:0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:15px;backdrop-filter:blur(9px)}
+  .card h2{margin:0 0 11px;font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);font-weight:700}
+  /* persona cards */
+  .persona{display:flex;align-items:center;gap:12px;padding:11px;border-radius:12px;border:1px solid var(--line);margin-bottom:9px;cursor:default;transition:.25s;background:rgba(255,255,255,.015)}
+  .persona.on{border-color:var(--sel);background:var(--selbg);box-shadow:0 0 0 1px var(--sel) inset}
+  .persona .av{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;flex:none;color:#fff}
+  .persona .nm{font-weight:700;font-size:14px}
+  .persona .sub{font-size:11.5px;color:var(--muted)}
+  .persona .pill{margin-left:auto;font-size:11px;font-weight:800;padding:4px 9px;border-radius:20px}
+  .pill.APROVA{background:rgba(38,208,124,.14);color:var(--green)}
+  .pill.ATENÇÃO{background:rgba(246,185,59,.15);color:var(--amber)}
+  .pill.NEGA{background:rgba(255,68,56,.16);color:var(--red)}
+  /* feed */
+  .feed{flex:1;overflow:hidden}
+  .tx{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:9px;margin-bottom:6px;background:rgba(255,255,255,.02);animation:sl .3s ease}
+  .tx .dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:none}
+  .tx.fraud .dot{background:var(--red);box-shadow:0 0 8px var(--red)} .tx.fraud{background:rgba(255,68,56,.08)}
+  .tx .nm{font-size:12.5px;font-weight:600} .tx .val{margin-left:auto;font-size:12.5px;font-weight:700}
+  .tx.fraud .val{color:var(--red)}
+  @keyframes sl{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+  /* evidence */
+  .ev-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+  .ev-head .av{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff}
+  .ev-head .nm{font-size:17px;font-weight:800}
+  .ev-head .sub{font-size:12.5px;color:var(--muted)}
+  .ev-head .amt{margin-left:auto;text-align:right}
+  .ev-head .amt b{font-size:20px} .ev-head .amt span{display:block;font-size:11.5px;color:var(--muted)}
+  .section-l{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:14px 0 8px;font-weight:700}
+  .section-l .tag{color:var(--red);font-weight:700;text-transform:none;letter-spacing:0}
+  /* velocity bar */
+  .vbar{background:rgba(255,255,255,.05);border-radius:8px;height:26px;position:relative;overflow:hidden}
+  .vbar > i{position:absolute;left:0;top:0;bottom:0;border-radius:8px;transition:width .5s}
+  .vbar .lim{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--red)}
+  .vbar .lbl{position:absolute;right:9px;top:5px;font-size:12px;font-weight:700}
+  .vbar .limlbl{position:absolute;top:6px;font-size:10px;color:var(--red);transform:translateX(6px)}
+  /* feature grid */
+  .fgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .feat{background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+  .feat.hot{border-color:rgba(255,68,56,.5);background:rgba(255,68,56,.07)}
+  .feat .fk{font-size:10.5px;color:var(--muted)}
+  .feat .fv{font-size:17px;font-weight:800;margin-top:2px}
+  .feat.hot .fv{color:var(--red)}
+  /* fg chips */
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:11px;padding:4px 9px;border-radius:7px;background:rgba(91,140,255,.11);border:1px solid rgba(91,140,255,.28);color:#BccFFF}
+  /* decision */
+  .decrow{display:flex;align-items:center;gap:20px;margin-top:6px}
+  .gauge{position:relative;width:104px;height:104px;flex:none}
+  .gauge .num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .gauge .num b{font-size:26px;font-weight:800} .gauge .num span{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+  .dec{font-size:20px;font-weight:800;padding:8px 18px;border-radius:12px;display:inline-block}
+  .dec.APROVA{background:rgba(38,208,124,.14);color:var(--green);border:1px solid rgba(38,208,124,.4)}
+  .dec.ATENÇÃO{background:rgba(246,185,59,.15);color:var(--amber);border:1px solid rgba(246,185,59,.4)}
+  .dec.NEGA{background:rgba(255,68,56,.16);color:var(--red);border:1px solid rgba(255,68,56,.5)}
+  .reasons{list-style:none;margin:9px 0 0;padding:0;font-size:12.5px}
+  .reasons li{padding:5px 0}
+  .reasons li::before{content:"›";color:var(--red);margin-right:7px;font-weight:800}
+  /* contrast */
+  .contrast{display:flex;gap:10px;margin-top:14px}
+  .cbox{flex:1;border-radius:11px;padding:10px 13px;font-size:12px}
+  .cbox.redis{background:rgba(38,208,124,.09);border:1px solid rgba(38,208,124,.3)}
+  .cbox.dyn{background:rgba(255,68,56,.07);border:1px solid rgba(255,68,56,.28)}
+  .cbox .t{font-weight:800;font-size:12.5px;margin-bottom:3px}
+  .cbox.redis .t{color:var(--green)} .cbox.dyn .t{color:var(--red)}
+  .cbox .d{color:var(--muted)}
+  .qy{margin-top:12px;font-size:11px;color:var(--muted)}
+  .qy pre{margin:5px 0 0;background:#0A0E15;border:1px solid var(--line);border-radius:9px;padding:9px 11px;color:#9FB4CC;overflow:auto;font-size:11px;line-height:1.5}
+  #alert{position:fixed;top:16px;left:50%;transform:translateX(-50%) translateY(-160%);background:linear-gradient(90deg,#FF4438,#C81B0E);color:#fff;padding:12px 24px;border-radius:13px;font-weight:800;box-shadow:0 16px 50px rgba(255,68,56,.5);transition:transform .45s cubic-bezier(.2,1.4,.4,1);z-index:9;display:flex;gap:11px;align-items:center}
+  #alert.show{transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+  <div id="alert"><span style="font-size:15px">🚨 FRAUDE BLOQUEADA</span><span id="alert-sub" style="font-size:12px;opacity:.9;font-weight:600"></span></div>
+
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 24 24"><path fill="#FF4438" d="M22.71 13.145c-1.66 2.092-3.452 4.483-7.038 4.483-3.203 0-4.397-2.825-4.48-5.12.701 1.484 2.073 2.685 4.214 2.63 4.117-.133 6.94-3.852 6.94-7.239 0-4.05-3.022-6.972-8.268-6.972-3.752 0-8.4 1.428-11.455 3.685C2.59 6.937 3.885 9.958 4.35 9.626c2.648-1.904 4.748-3.13 6.784-3.744C8.12 9.244.886 17.05 0 18.425c.1 1.261 1.66 4.648 2.424 4.648.232 0 .431-.133.664-.365a100.49 100.49 0 0 0 5.54-6.765c.222 3.104 1.748 6.898 6.014 6.898 3.819 0 7.604-2.756 9.33-8.965.2-.764-.73-1.361-1.261-.73z"/></svg>
+      <div><h1>Online Feature Store · Fraude PIX</h1><p>cada PIX é avaliado em tempo real com features calculadas na hora no Redis</p></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="badge"><span class="k">Serving desta decisão</span><span class="v ok mono" id="lat">1 chamada · 0.6 ms</span></div>
+    <div class="badge"><span class="k">Custo WCU / RCU</span><span class="v ok mono">0</span></div>
+  </header>
+
+  <div class="flow">
+    <span class="step">1 · PIX chega</span><span class="arrow">→</span>
+    <span class="step">2 · Redis calcula a <b>velocidade do pagador</b> (1 chamada FT.AGGREGATE)</span><span class="arrow">→</span>
+    <span class="step">3 · score de risco</span><span class="arrow">→</span>
+    <span class="step">4 · aprova / nega</span>
+    <span class="tail">no DynamoDB: <s>N consultas + contadores read-modify-write + WCU</s></span>
+  </div>
+
+  <div class="grid">
+    <div class="col">
+      <div class="card">
+        <h2>Cenários (pagadores)</h2>
+        <div id="personas"></div>
+      </div>
+      <div class="card" style="flex:1;display:flex;flex-direction:column;min-height:0">
+        <h2>Transações PIX ao vivo</h2>
+        <div class="feed" id="feed"></div>
+      </div>
+    </div>
+
+    <div class="card col" style="gap:0;overflow:auto">
+      <h2>Evidência da decisão · o que o Redis calculou</h2>
+      <div class="ev-head">
+        <div class="av" id="ev-av">A</div>
+        <div><div class="nm" id="ev-nm">—</div><div class="sub" id="ev-sub">—</div></div>
+        <div class="amt"><b class="mono" id="ev-amt">R$ 0</b><span id="ev-dest">→ —</span></div>
+      </div>
+
+      <div class="section-l">Velocidade do pagador · <span class="tag">1× FT.AGGREGATE (janelas 15s / 1m / 5m)</span></div>
+      <div class="vbar"><i id="vb"></i><div class="lim" id="vlim"></div><div class="limlbl" id="vlimlbl">limite 10</div><div class="lbl mono" id="vlbl"></div></div>
+      <div class="fgrid" style="margin-top:9px">
+        <div class="feat" id="f-15s"><div class="fk">PIX em 15s</div><div class="fv mono">0</div></div>
+        <div class="feat" id="f-1m"><div class="fk">PIX em 1 min</div><div class="fv mono">0</div></div>
+        <div class="feat" id="f-5m"><div class="fk">PIX em 5 min</div><div class="fv mono">0</div></div>
+        <div class="feat" id="f-val"><div class="fk">Valor em 15s</div><div class="fv mono">R$0</div></div>
+        <div class="feat" id="f-dest"><div class="fk">Chaves destino distintas</div><div class="fv mono">0</div></div>
+        <div class="feat" id="f-max"><div class="fk">Maior PIX</div><div class="fv mono">R$0</div></div>
+      </div>
+
+      <div class="section-l">Feature groups do perfil · <span class="tag">1 pipeline (leitura por chave)</span></div>
+      <div class="chips" id="chips"></div>
+
+      <div class="section-l">Decisão</div>
+      <div class="decrow">
+        <div class="gauge"><svg viewBox="0 0 120 120" width="104" height="104">
+          <circle cx="60" cy="60" r="52" fill="none" stroke="#20293a" stroke-width="12"/>
+          <circle id="arc" cx="60" cy="60" r="52" fill="none" stroke="#26D07C" stroke-width="12" stroke-linecap="round" stroke-dasharray="327" stroke-dashoffset="327" transform="rotate(-90 60 60)"/>
+        </svg><div class="num"><b class="mono" id="score">0</b><span>risco</span></div></div>
+        <div>
+          <div class="dec APROVA" id="dec">APROVA</div>
+          <ul class="reasons" id="reasons"></ul>
+        </div>
+      </div>
+
+      <div class="contrast">
+        <div class="cbox redis"><div class="t">Redis · agora</div><div class="d"><b class="mono" id="c-ms">0.6 ms</b> · 1 FT.AGGREGATE + 1 pipeline · <b>0 WCU</b></div></div>
+        <div class="cbox dyn"><div class="t">DynamoDB · hoje</div><div class="d"><b class="mono" id="c-dyn">~10</b> consultas + read-modify-write · <b>WCU/RCU</b> · 10–17 ms</div></div>
+      </div>
+      <div class="qy">A chamada que produziu a velocidade acima:
+        <pre id="query"></pre></div>
+    </div>
+  </div>
+
+<script>
+const $=s=>document.querySelector(s), fmt=v=>'R$ '+Number(v).toLocaleString('pt-BR',{maximumFractionDigits:0});
+// ---- personas / hero scenarios (Itau PIX) ----
+const HEROES=[
+  {name:'Gabriel Cerioni',cpf:'•••.•••.321-00',color:'#26D07C',band:'APROVA'},
+  {name:'Bruno Nunes',cpf:'•••.•••.774-10',color:'#F6B93B',band:'ATENÇÃO'},
+  {name:'Conta invadida',cpf:'doc 7906 • •••.•••.906-33',color:'#FF4438',band:'NEGA'},
+];
+function evOf(i){
+  if(i===0) return {p:HEROES[0],tx:{valor:210,dest:'joao@pix',dev:'iPhone conhecido'},
+    f:{pix_15s:2,pix_1m:3,pix_5m:5,valor_15s:210,destinos_5m:2,maior_pix:150},
+    score:.12,reasons:['velocidade normal (2 PIX/15s)','chave destino conhecida'],lat:0.5};
+  if(i===1) return {p:HEROES[1],tx:{valor:4300,dest:'loja-xyz@pix',dev:'Android conhecido'},
+    f:{pix_15s:6,pix_1m:9,pix_5m:14,valor_15s:15200,destinos_5m:6,maior_pix:4300},
+    score:.57,reasons:['velocidade elevada (6 PIX/15s)','valor acima do padrão do cliente','destinos conhecidos → não bloqueia, sinaliza'],lat:0.6};
+  return {p:HEROES[2],tx:{valor:20000,dest:'kf7906·11 (nova)',dev:'device novo / emulador'},
+    f:{pix_15s:12,pix_1m:12,pix_5m:12,valor_15s:240000,destinos_5m:12,maior_pix:20000},
+    score:1.0,reasons:['12 PIX em 15 segundos (velocidade anômala)','12 chaves destino NOVAS (dispersão)',fmt(240000)+' em 15s (volume atípico)','beneficiários marcados como laranja'],lat:0.6};
+}
+const CHIPS=['cliente:perfil','cliente:comportamento_30d','conta:saldo_limite','device:reputacao','benef:reputacao'];
+function renderPersonas(sel){
+  $('#personas').innerHTML=HEROES.map((h,i)=>`
+    <div class="persona ${i===sel?'on':''}" style="--sel:${h.color};--selbg:${h.color}18">
+      <div class="av" style="background:${h.color}">${h.name[0]}</div>
+      <div><div class="nm">${h.name}</div><div class="sub">${h.cpf}</div></div>
+      <div class="pill ${h.band}">${h.band}</div></div>`).join('');
+}
+function pushFeed(nm,valor,fraud){
+  const el=document.createElement('div');el.className='tx'+(fraud?' fraud':'');
+  el.innerHTML=`<span class="dot"></span><span class="nm">${nm}</span><span class="val mono">${fmt(valor)}</span>`;
+  $('#feed').prepend(el);while($('#feed').children.length>11)$('#feed').lastChild.remove();
+}
+function setFeat(id,val,hot){const e=$(id);e.querySelector('.fv').textContent=val;e.classList.toggle('hot',!!hot)}
+function render(ev){
+  const h=ev.p, f=ev.f;
+  $('#ev-av').textContent=h.name[0];$('#ev-av').style.background=h.color;
+  $('#ev-nm').textContent=h.name;$('#ev-sub').textContent=h.cpf+' · '+ev.tx.dev;
+  $('#ev-amt').textContent=fmt(ev.tx.valor);$('#ev-dest').textContent='→ '+ev.tx.dest;
+  // velocity bar (0..15 scale, limit at 10)
+  const scale=15, pct=Math.min(100,f.pix_15s/scale*100);
+  $('#vb').style.width=pct+'%';$('#vb').style.background=f.pix_15s>=10?'linear-gradient(90deg,#FF7A2F,#FF4438)':f.pix_15s>=5?'linear-gradient(90deg,#F6B93B,#F59E0B)':'linear-gradient(90deg,#3EE08A,#26D07C)';
+  $('#vlim').style.left=(10/scale*100)+'%';$('#vlimlbl').style.left=(10/scale*100)+'%';
+  $('#vlbl').textContent=f.pix_15s+' PIX / 15s';
+  setFeat('#f-15s',f.pix_15s,f.pix_15s>=10);setFeat('#f-1m',f.pix_1m);setFeat('#f-5m',f.pix_5m);
+  setFeat('#f-val',fmt(f.valor_15s),f.valor_15s>=100000);setFeat('#f-dest',f.destinos_5m,f.destinos_5m>=8);setFeat('#f-max',fmt(f.maior_pix));
+  $('#chips').innerHTML=CHIPS.map(c=>`<span class="chip">${c}</span>`).join('');
+  const band=h.band;$('#dec').textContent=band;$('#dec').className='dec '+band;
+  $('#score').textContent=Math.round(ev.score*100);
+  const col=ev.score>=.8?'#FF4438':ev.score>=.4?'#F6B93B':'#26D07C';
+  $('#arc').style.strokeDashoffset=327-327*ev.score;$('#arc').setAttribute('stroke',col);
+  $('#reasons').innerHTML=ev.reasons.map(r=>`<li>${r}</li>`).join('');
+  $('#lat').textContent='1 chamada · '+ev.lat.toFixed(1)+' ms';$('#c-ms').textContent=ev.lat.toFixed(1)+' ms';
+  $('#c-dyn').textContent='~'+(CHIPS.length+3);
+  $('#query').textContent=
+`FT.AGGREGATE idx:pix "@documento:{${h.cpf.includes('7906')?'7906':'DOC'}} @ts:[{now-300} +inf]"
+  APPLY "case(@ts>={now-15},1,0)"      AS in_15s
+  APPLY "case(@ts>={now-60},1,0)"      AS in_1m
+  APPLY "case(@ts>={now-15},@valor,0)" AS val_15s
+  GROUPBY 1 @documento
+    REDUCE SUM 1 @in_15s AS pix_15s    REDUCE SUM 1 @in_1m AS pix_1m
+    REDUCE COUNT 0       AS pix_5m     REDUCE SUM 1 @val_15s AS valor_15s
+    REDUCE MAX 1 @valor  AS maior_pix
+    REDUCE COUNT_DISTINCT 1 @chave_destino AS destinos_5m
+  DIALECT 2
+// pix_15s / pix_1m = SUM(CASE WHEN ...) das sub-janelas · pix_5m = COUNT(*) do recorte de 5m
+// {now-N} = epoch Unix, calculado no client a cada chamada`;
+  if(band==='NEGA'){$('#alert-sub').textContent=`${h.name} · 12 PIX em 15s · ${fmt(240000)} · 12 destinos`;$('#alert').classList.add('show');setTimeout(()=>$('#alert').classList.remove('show'),3800);}
+}
+// ---- mock cycle through the 3 heroes so the story is self-explanatory ----
+let idx=0;
+function tick(){renderPersonas(idx);render(evOf(idx));
+  const h=HEROES[idx];
+  if(idx===2){for(let i=12;i>=9;i--)pushFeed('Conta invadida',20000,true);}
+  else pushFeed(h.name,evOf(idx).tx.valor,false);
+  idx=(idx+1)%3;}
+function ambient(){const names=['Marcos','Julia','Pedro','Sofia','Rafa','Bia'];pushFeed(names[Math.floor(Math.random()*names.length)]+' '+String.fromCharCode(65+Math.floor(Math.random()*26))+'.',Math.round(30+Math.random()*800),false)}
+// ---- live via WS with mock fallback ----
+function startMock(){renderPersonas(0);render(evOf(0));pushFeed('Gabriel Cerioni',210,false);
+  setInterval(tick,4500);setInterval(ambient,900);}
+function connect(){
+  try{const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');let ok=false;
+    ws.onopen=()=>ok=true;
+    ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.ambient){pushFeed(m.p.name,m.tx.valor,false);return;}renderPersonas(m.focus);render(m);pushFeed(m.p.name,m.tx.valor,m.p.band==='NEGA');};
+    setTimeout(()=>{if(!ok){try{ws.close()}catch(e){}; if(location.search.includes('demo'))startMock();}},1200);
+  }catch(e){if(location.search.includes('demo'))startMock();}
+}
+const H=(location.hash.match(/#(\d)/)||[])[1];
+if(H!==undefined){renderPersonas(+H);render(evOf(+H));}   // static frame for screenshots (#0/#1/#2)
+else{renderPersonas(0);render(evOf(0));connect();}
+</script>
+</body>
+</html>
