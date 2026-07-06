@@ -198,11 +198,11 @@ function evOf(i){
     f:{pix_15s:2,pix_1m:3,pix_5m:5,valor_15s:210,destinos_5m:2,maior_pix:150},
     score:.12,reasons:['velocidade normal (2 PIX/15s)','chave destino conhecida'],lat:0.5};
   if(i===1) return {p:HEROES[1],tx:{valor:4300,dest:'loja-xyz@pix',dev:'Android conhecido'},
-    f:{pix_15s:6,pix_1m:9,pix_5m:14,valor_15s:15200,destinos_5m:6,maior_pix:4300},
+    f:{pix_15s:6,pix_1m:9,pix_5m:14,valor_15s:15200,destinos_5m:4,maior_pix:4300},
     score:.57,reasons:['velocidade elevada (6 PIX/15s)','valor acima do padrão do cliente','destinos conhecidos → não bloqueia, sinaliza'],lat:0.6};
   return {p:HEROES[2],tx:{valor:20000,dest:'kf7906·11 (nova)',dev:'device novo / emulador'},
-    f:{pix_15s:12,pix_1m:12,pix_5m:12,valor_15s:240000,destinos_5m:12,maior_pix:20000},
-    score:1.0,reasons:['12 PIX em 15 segundos (velocidade anômala)','12 chaves destino NOVAS (dispersão)',fmt(240000)+' em 15s (volume atípico)','beneficiários marcados como laranja'],lat:0.6};
+    f:{pix_15s:12,pix_1m:14,pix_5m:16,valor_15s:240000,destinos_5m:14,maior_pix:20000},
+    score:1.0,reasons:['12 PIX em 15 segundos (velocidade anômala)','14 chaves destino NOVAS (dispersão)',fmt(240000)+' em 15s (volume atípico)','beneficiários marcados como laranja'],lat:0.6};
 }
 const CHIPS=['cliente:perfil','cliente:comportamento_30d','conta:saldo_limite','device:reputacao','benef:reputacao'];
 function renderPersonas(sel){
@@ -251,7 +251,7 @@ function render(ev){
   DIALECT 2
 // pix_15s / pix_1m = SUM(CASE WHEN ...) das sub-janelas · pix_5m = COUNT(*) do recorte de 5m
 // {now-N} = epoch Unix, calculado no client a cada chamada`;
-  if(band==='NEGA'){$('#alert-sub').textContent=`${h.name} · 12 PIX em 15s · ${fmt(240000)} · 12 destinos`;$('#alert').classList.add('show');setTimeout(()=>$('#alert').classList.remove('show'),3800);}
+  if(band==='NEGA'){$('#alert-sub').textContent=`${h.name} · ${f.pix_15s} PIX em 15s · ${fmt(f.valor_15s)} · ${f.destinos_5m} destinos`;$('#alert').classList.add('show');setTimeout(()=>$('#alert').classList.remove('show'),3800);}
 }
 // ---- mock cycle through the 3 heroes so the story is self-explanatory ----
 let idx=0;
@@ -266,7 +266,7 @@ function startMock(){renderPersonas(0);render(evOf(0));pushFeed('Gabriel Cerioni
   setInterval(tick,4500);setInterval(ambient,900);}
 function connect(){
   try{const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');let ok=false;
-    ws.onopen=()=>ok=true;
+    ws.onopen=()=>ok=true; ws.onclose=()=>{if(ok){ok=false;setTimeout(connect,1500);}};
     ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.ambient){pushFeed(m.p.name,m.tx.valor,false);return;}renderPersonas(m.focus);render(m);pushFeed(m.p.name,m.tx.valor,m.p.band==='NEGA');};
     setTimeout(()=>{if(!ok){try{ws.close()}catch(e){}; if(location.search.includes('demo'))startMock();}},1200);
   }catch(e){if(location.search.includes('demo'))startMock();}
